@@ -35,9 +35,12 @@ function initialState(executorUsdc = 0n): SimulationState { return { executorWet
 function formatUnits(value: bigint, decimals: number): string { const whole = value / 10n ** BigInt(decimals); const fraction = (value % 10n ** BigInt(decimals)).toString().padStart(decimals, "0").replace(/0+$/, ""); return `${whole}${fraction ? `.${fraction}` : ""}`; }
 function formatRatio(value: bigint): string { return value === PASSING_HEALTH ? "1.5" : value.toString(); }
 function formatHealthFactor(value: bigint): string { return value === 0n ? "—" : `${formatUnits(value, 18)} (mock)`; }
-function failingHealth(): bigint { return observedHealth() + 10n ** 25n; }
+function failingHealth(): bigint { return observedHealth() + 10n ** 17n; }
 function wethOut(): bigint { return (TEN_THOUSAND_USDC * 10n ** 18n) / marketQuote.priceUsdMicros; }
-function observedHealth(): bigint { return ((10n * 10n ** 18n + wethOut()) * 10n ** 18n) / TEN_THOUSAND_USDC; }
+function observedHealth(): bigint {
+  const collateralValueMicros = ((TEN_WETH + wethOut()) * marketQuote.priceUsdMicros) / 10n ** 18n;
+  return (collateralValueMicros * 8_000n * 10n ** 18n) / (10_000n * TEN_THOUSAND_USDC);
+}
 function swapLabel(): string { return `10,000 USDC → ${formatUnits(wethOut(), 18)} WETH @ $${marketQuote.displayPrice}/WETH`; }
 function parsePriceMicros(value: string): bigint {
   const normalized = value.trim().replace(/[$,]/g, "");

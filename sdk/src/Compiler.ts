@@ -1,5 +1,5 @@
 import { REGISTER_COUNT, UNUSED_REGISTER } from "./Register.ts";
-import { Opcode, type Binding, type CapabilityCatalog, type Hex, type InstructionMetadata, type IrInstruction, type IrProgram, type ParameterEncoder, type Program } from "./types.ts";
+import { Opcode, type Binding, type CapabilityCatalog, type Hex, type InstructionMetadata, type IrInstruction, type IrProgram, type ParameterEncoder, type Program, type ValueDescriptor } from "./types.ts";
 
 export type CompiledProgram = {
   /** Canonical, serialisable IR. Adapter and inspector parameters remain in `metadata.params`. */
@@ -17,7 +17,7 @@ export class CompileError extends Error {}
  */
 export function compile(source: IrProgram, catalog: CapabilityCatalog, encoder?: ParameterEncoder): CompiledProgram {
   const defined = new Set<number>();
-  const outputTypes = new Map<number, { kind: string; token?: string }>();
+  const outputTypes = new Map<number, ValueDescriptor>();
   const instructions = source.instructions.map((raw, index) => {
     validateFieldBounds(raw, index);
     const metadata = raw.metadata;
@@ -118,12 +118,19 @@ function validateFieldBounds(instruction: IrInstruction, index: number): void {
   }
 }
 
-function compatible(a: { kind: string; token?: string }, b: { kind: string; token?: string }): boolean {
+function compatible(a: ValueDescriptor, b: ValueDescriptor): boolean {
   const isQuantity = (kind: string) => kind === "amount" || kind === "balance" || kind === "debt";
-  return (a.kind === "ratio" && b.kind === "ratio") || (isQuantity(a.kind) && isQuantity(b.kind) && a.token === b.token);
+  return (a.kind === "ratio" && b.kind === "ratio") || (isQuantity(a.kind) && isQuantity(b.kind) && sameAsset(a, b));
 }
 
-function validateOperationTypes(instruction: IrInstruction, index: number, types: Map<number, { kind: string; token?: string }>): void {
+function sameAsset(a: ValueDescriptor, b: ValueDescriptor): boolean {
+  return a.token === b.token
+    && a.tokenAddress?.toLowerCase() === b.tokenAddress?.toLowerCase()
+    && a.chainId === b.chainId
+    && a.decimals === b.decimals;
+}
+
+function validateOperationTypes(instruction: IrInstruction, index: number, types: Map<number, ValueDescriptor>): void {
   if (instruction.opcode < Opcode.ADD || instruction.opcode > Opcode.DIV) return;
   const left = types.get(instruction.inputA);
   const right = types.get(instruction.inputB);
@@ -131,10 +138,10 @@ function validateOperationTypes(instruction: IrInstruction, index: number, types
   if (!left || !right || !result) throw new CompileError(`instruction ${index}: arithmetic requires typed inputs and output`);
   const quantity = (kind: string) => kind === "amount" || kind === "balance" || kind === "debt";
   if (instruction.opcode === Opcode.ADD || instruction.opcode === Opcode.SUB) {
-    if (!quantity(left.kind) || !quantity(right.kind) || left.token !== right.token || result.kind !== "amount" || result.token !== left.token) {
+    if (!quantity(left.kind) || !quantity(right.kind) || !sameAsset(left, right) || result.kind !== "amount" || !sameAsset(result, left)) {
       throw new CompileError(`instruction ${index}: arithmetic has incompatible input/output types`);
     }
-  } else if (!quantity(left.kind) || right.kind !== "ratio" || result.kind !== "amount" || result.token !== left.token) {
+  } else if (!quantity(left.kind) || right.kind !== "ratio" || result.kind !== "amount" || !sameAsset(result, left)) {
     throw new CompileError(`instruction ${index}: arithmetic requires amount and ratio inputs`);
   }
 }

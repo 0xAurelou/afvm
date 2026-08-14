@@ -40,6 +40,31 @@ test("cross-token arithmetic fails before a chain call", () => {
   assert.throws(() => p.add(amount(WETH, 1n), amount(USDC, 1n)), /compatible value types/);
 });
 
+test("token identity includes address, chain, and decimals", () => {
+  const canonical = token("USDC", { address: "0x0000000000000000000000000000000000000010", chainId: 1, decimals: 6 });
+  const wrongAddress = token("USDC", { address: "0x0000000000000000000000000000000000000011", chainId: 1, decimals: 6 });
+  const wrongChain = token("USDC", { address: canonical.address, chainId: 10, decimals: 6 });
+  const wrongDecimals = token("USDC", { address: canonical.address, chainId: 1, decimals: 18 });
+  for (const incompatible of [wrongAddress, wrongChain, wrongDecimals]) {
+    const p = new FinancialProgram();
+    assert.throws(() => p.add(amount(canonical, 1n), amount(incompatible, 1n)), /compatible value types/);
+    assert.throws(
+      () => p.aave.supply({ asset: canonical, amount: amount(incompatible, 1n) }),
+      /Aave supply requires compatible value types/,
+    );
+  }
+});
+
+test("fixed-point ratio arithmetic lowers with 1e18 scaling", () => {
+  const multiplied = new FinancialProgram();
+  const product = multiplied.multiply(amount(WETH, 2n * 10n ** 18n), ratio(15n * 10n ** 17n));
+  assert.equal(evaluate(compiledInstructions(multiplied))[product.id], 3n * 10n ** 18n);
+
+  const divided = new FinancialProgram();
+  const quotient = divided.divide(amount(WETH, 3n * 10n ** 18n), ratio(15n * 10n ** 17n));
+  assert.equal(evaluate(compiledInstructions(divided))[quotient.id], 2n * 10n ** 18n);
+});
+
 test("registers are single assignment and capped at sixteen", () => {
   const p = new FinancialProgram();
   for (let i = 0; i < 16; i++) p.constant(amount(WETH, BigInt(i)));
@@ -115,15 +140,38 @@ test("analyzer returns exact human-readable scope", () => {
   });
 });
 
-test("simulator makes an eth_call only and returns injected projections", async () => {
+test("analyzer conservatively aggregates repeated and dynamic borrows", () => {
+  const literal = new FinancialProgram();
+  literal.aave.borrow({ asset: USDC, amount: amount(USDC, 6_000n * 10n ** 6n) });
+  literal.aave.borrow({ asset: USDC, amount: amount(USDC, 7_000n * 10n ** 6n) });
+  assert.equal(analyze({ instructions: literal.instructions }).maxBorrow, "13000 USDC");
+
+  const dynamic = new FinancialProgram();
+  const first = dynamic.aave.borrow({ asset: USDC, amount: amount(USDC, 1_000n * 10n ** 6n) });
+  dynamic.aave.borrow({ asset: USDC, amount: first });
+  assert.equal(
+    analyze({ instructions: dynamic.instructions }).maxBorrow,
+    "1000 USDC plus register-bound amount",
+  );
+});
+
+test("simulator derives post-state from eth_call return registers", async () => {
   const calls: unknown[][] = [];
   const output = await simulate({ request: async (method, params) => { calls.push([method, ...params]); return "0x1234"; } }, {
     call: { to: ACCOUNT, data: "0xabcd", from: ACCOUNT },
     decodeRegisters: (data) => [data],
-    project: { before: () => ({ weth: 10 }), after: () => ({ weth: 12.9 }) },
+    project: {
+      before: () => ({ weth: "10", source: "canonical" }),
+      afterFromResult: (registers, returnData) => ({ weth: registers[0], source: returnData }),
+    },
   });
   assert.deepEqual(calls, [["eth_call", { to: ACCOUNT, data: "0xabcd", from: ACCOUNT }, "latest"]]);
-  assert.deepEqual(output, { before: { weth: 10 }, after: { weth: 12.9 }, registers: ["0x1234"], returnData: "0x1234" });
+  assert.deepEqual(output, {
+    before: { weth: "10", source: "canonical" },
+    after: { weth: "0x1234", source: "0x1234" },
+    registers: ["0x1234"],
+    returnData: "0x1234",
+  });
 });
 
 test("packed headers round trip and enforce field bounds", () => {
@@ -134,6 +182,22 @@ test("packed headers round trip and enforce field bounds", () => {
 });
 
 function addressWord(address: string): string { return address.slice(2).toLowerCase().padStart(64, "0"); }
+
+function compiledInstructions(program: FinancialProgram) {
+  return compileProgram(program).instructions;
+}
+
+function evaluate(instructions: ReturnType<typeof compiledInstructions>): bigint[] {
+  const registers = Array<bigint>(16).fill(0n);
+  for (const instruction of instructions) {
+    if (instruction.opcode === Opcode.LOAD_CONST) registers[instruction.output] = BigInt(instruction.data);
+    else if (instruction.opcode === Opcode.ADD) registers[instruction.output] = registers[instruction.inputA] + registers[instruction.inputB];
+    else if (instruction.opcode === Opcode.SUB) registers[instruction.output] = registers[instruction.inputA] - registers[instruction.inputB];
+    else if (instruction.opcode === Opcode.MUL) registers[instruction.output] = registers[instruction.inputA] * registers[instruction.inputB];
+    else if (instruction.opcode === Opcode.DIV) registers[instruction.output] = registers[instruction.inputA] / registers[instruction.inputB];
+  }
+  return registers;
+}
 
 function decodeEnvelope(data: `0x${string}`): { params: string; bindings: Array<{ offset: number; registerIndex: number }> } {
   const word = (byteOffset: number) => BigInt(`0x${data.slice(2 + byteOffset * 2, 2 + (byteOffset + 32) * 2)}`);

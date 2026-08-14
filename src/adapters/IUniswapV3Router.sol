@@ -13,5 +13,9 @@ interface IUniswapV3Router {
         uint160 sqrtPriceLimitX96;
     }
 
+    function factory() external view returns (address);
+
+    function WETH9() external view returns (address);
+
     function exactInputSingle(ExactInputSingleParams calldata params) external payable returns (uint256 amountOut);
 }

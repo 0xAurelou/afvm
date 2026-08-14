@@ -31,7 +31,7 @@ contract AFVMDemoTest is LeveragedPositionTest {
         console2.log("Final WETH collateral", pool.collateralOf(address(aave)));
 
         assertEq(wethDelta, 5.251852591001476 ether, "measured WETH delta");
-        assertEq(healthFactor, 1.5251852591001476e27, "post-execution health factor");
+        assertEq(healthFactor, 2.323272e18, "post-execution health factor");
         assertGe(healthFactor, 1.5e18, "minimum health factor");
         assertEq(weth.balanceOf(address(executor)), 0, "resupplied WETH remains in wallet");
         assertEq(pool.collateralOf(address(aave)), 15.251852591001476 ether, "WETH collateral after resupply");
@@ -40,12 +40,10 @@ contract AFVMDemoTest is LeveragedPositionTest {
 
     function testDemo_failingHealthFactorRollsBackEverything() public {
         console2.log("=== AFVM demo: failing health factor rolls back ===");
-        console2.log("Attempting the same flow with an impossible health factor", uint256(1.6e27));
+        console2.log("Attempting the same flow with an impossible health factor", uint256(2.4e18));
 
-        vm.expectRevert(
-            abi.encodeWithSelector(AssertionGteFailed.selector, uint256(1.5251852591001476e27), uint256(1.6e27))
-        );
-        executor.execute(_demoProgram(2.8 ether, 1.6e27));
+        vm.expectRevert(abi.encodeWithSelector(AssertionGteFailed.selector, uint256(2.323272e18), uint256(2.4e18)));
+        executor.execute(_demoProgram(2.8 ether, 2.4e18));
 
         console2.log("Rollback WETH wallet balance", weth.balanceOf(address(executor)));
         console2.log("Rollback WETH collateral", pool.collateralOf(address(aave)));

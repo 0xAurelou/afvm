@@ -80,11 +80,13 @@ export class FinancialProgram {
   }
 
   multiply(left: ValueInput<Amount>, right: ValueInput<Ratio>, label?: string): Register<Amount> {
-    return this.arithmetic(Opcode.MUL, left, right, label, true);
+    const scaledProduct = this.arithmetic(Opcode.MUL, left, right, undefined, true);
+    return this.arithmetic(Opcode.DIV, scaledProduct, ratio(10n ** 18n), label, true);
   }
 
   divide(left: ValueInput<Amount>, right: ValueInput<Ratio>, label?: string): Register<Amount> {
-    return this.arithmetic(Opcode.DIV, left, right, label, true);
+    const scaledNumerator = this.arithmetic(Opcode.MUL, left, ratio(10n ** 18n), undefined, true);
+    return this.arithmetic(Opcode.DIV, scaledNumerator, right, label, true);
   }
 
   delta<T extends string>(after: Register<Balance<T>>, before: Register<Balance<T>>, label?: string): Register<Amount<T>> {
@@ -123,6 +125,12 @@ export class FinancialProgram {
     if (isRegister(value)) { this.require(value); return { register: value.id }; }
     if (value.kind === "ratio") return { literal: value.value };
     return { literal: value.value, token: value.token.symbol, decimals: value.token.decimals };
+  }
+
+  /** Bind an amount only after verifying that it belongs to the action's concrete token. */
+  assetBinding<T extends string>(asset: Token<T>, value: ValueInput<Amount<T>>, operation: string): Binding {
+    this.assertSameDimension(value, amount(asset, 0n), operation);
+    return this.binding(value);
   }
 
   private arithmetic<T extends Amount>(opcode: Opcode, left: ValueInput<T>, right: ValueInput<T> | ValueInput<Ratio>, label?: string, allowRatio = false): Register<T> {
@@ -175,12 +183,16 @@ export class FinancialProgram {
     this.requireInput(left); this.requireInput(right);
     const a = isRegister(left) ? left.type : left;
     const b = isRegister(right) ? right.type : right;
-    const aToken = a.kind === "ratio" ? undefined : a.token.symbol;
-    const bToken = b.kind === "ratio" ? undefined : b.token.symbol;
+    const aToken = a.kind === "ratio" ? undefined : this.tokenIdentity(a.token);
+    const bToken = b.kind === "ratio" ? undefined : this.tokenIdentity(b.token);
     const quantity = (kind: string) => kind === "amount" || kind === "balance" || kind === "debt";
     if ((a.kind === "ratio") !== (b.kind === "ratio") || (quantity(a.kind) !== quantity(b.kind)) || aToken !== bToken) {
       throw new Error(`${operation} requires compatible value types (${a.kind}${aToken ? `<${aToken}>` : ""} vs ${b.kind}${bToken ? `<${bToken}>` : ""})`);
     }
+  }
+  private tokenIdentity(value: Token): string {
+    const address = value.address?.toLowerCase() ?? "no-address";
+    return `${value.chainId ?? "no-chain"}:${address}:${value.symbol}:${value.decimals}`;
   }
   private capability(id: number, kind: "action" | "inspector", action: string): void {
     const found = this.capabilities.get(id);
@@ -193,13 +205,13 @@ export class AaveFacade {
   private readonly program: FinancialProgram;
   constructor(program: FinancialProgram) { this.program = program; }
   supply<T extends string>(args: { asset: Token<T>; amount: ValueInput<Amount<T>>; onBehalfOf?: Address }): Register<Amount<T>> {
-    return this.program.action(100, "supply", { asset: args.asset.symbol, assetAddress: args.asset.address, amount: this.program.binding(args.amount), onBehalfOf: args.onBehalfOf }, amount(args.asset, 0n));
+    return this.program.action(100, "supply", { asset: args.asset.symbol, assetAddress: args.asset.address, amount: this.program.assetBinding(args.asset, args.amount, "Aave supply"), onBehalfOf: args.onBehalfOf }, amount(args.asset, 0n));
   }
   borrow<T extends string>(args: { asset: Token<T>; amount: ValueInput<Amount<T>>; interestRateMode?: number; onBehalfOf?: Address }): Register<Amount<T>> {
-    return this.program.action(101, "borrow", { asset: args.asset.symbol, assetAddress: args.asset.address, amount: this.program.binding(args.amount), interestRateMode: args.interestRateMode ?? 2, onBehalfOf: args.onBehalfOf }, amount(args.asset, 0n));
+    return this.program.action(101, "borrow", { asset: args.asset.symbol, assetAddress: args.asset.address, amount: this.program.assetBinding(args.asset, args.amount, "Aave borrow"), interestRateMode: args.interestRateMode ?? 2, onBehalfOf: args.onBehalfOf }, amount(args.asset, 0n));
   }
   repay<T extends string>(args: { asset: Token<T>; amount: ValueInput<Amount<T>>; interestRateMode?: number; onBehalfOf?: Address }): Register<Amount<T>> {
-    return this.program.action(102, "repay", { asset: args.asset.symbol, assetAddress: args.asset.address, amount: this.program.binding(args.amount), interestRateMode: args.interestRateMode ?? 2, onBehalfOf: args.onBehalfOf }, amount(args.asset, 0n));
+    return this.program.action(102, "repay", { asset: args.asset.symbol, assetAddress: args.asset.address, amount: this.program.assetBinding(args.asset, args.amount, "Aave repay"), interestRateMode: args.interestRateMode ?? 2, onBehalfOf: args.onBehalfOf }, amount(args.asset, 0n));
   }
   healthFactor(account: Address): Register<Ratio> { return this.program.inspect(110, "healthFactor", { account }, ratio(0n), "healthFactor"); }
 }
@@ -212,7 +224,10 @@ export class UniswapFacade {
   }): Register<Amount<TOut>> {
     return this.program.action(200, "exactInputSingle", {
       tokenIn: args.tokenIn.symbol, tokenInAddress: args.tokenIn.address, tokenOut: args.tokenOut.symbol, tokenOutAddress: args.tokenOut.address,
-      fee: args.fee, amountIn: this.program.binding(args.amountIn), minAmountOut: this.program.binding(args.minAmountOut), deadline: args.deadline,
+      fee: args.fee,
+      amountIn: this.program.assetBinding(args.tokenIn, args.amountIn, "Uniswap amountIn"),
+      minAmountOut: this.program.assetBinding(args.tokenOut, args.minAmountOut, "Uniswap minAmountOut"),
+      deadline: args.deadline,
     }, amount(args.tokenOut, 0n));
   }
 }

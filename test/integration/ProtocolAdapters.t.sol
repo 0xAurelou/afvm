@@ -75,9 +75,9 @@ contract ProtocolAdaptersTest is Test {
             borrowed
         );
         assertEq(weth.balanceOf(address(this)), 1_400 ether);
-        assertEq(uint256(aaveInspector.totalCollateralBase(abi.encode(address(aaveAdapter)))), supplied);
-        assertEq(uint256(aaveInspector.totalDebtBase(abi.encode(address(aaveAdapter)))), borrowed);
-        assertEq(uint256(aaveInspector.healthFactor(abi.encode(address(aaveAdapter)))), 2.5e18);
+        assertEq(uint256(aaveInspector.totalCollateralBase(abi.encode(address(aaveAdapter)))), 1_000e8);
+        assertEq(uint256(aaveInspector.totalDebtBase(abi.encode(address(aaveAdapter)))), 400e8);
+        assertEq(uint256(aaveInspector.healthFactor(abi.encode(address(aaveAdapter)))), 2e18);
 
         weth.approve(address(aaveAdapter), 250 ether);
         assertEq(

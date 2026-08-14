@@ -16,7 +16,8 @@ export function analyze(program: IrProgram): Analysis {
   const actions = new Set<string>();
   const recipients = new Set<string>();
   const postconditions: string[] = [];
-  let maxBorrow: { value: bigint; text: string } | undefined;
+  const borrowTotals = new Map<string, { asset: string; decimals: number; value: bigint }>();
+  let hasDynamicBorrow = false;
   for (const instruction of program.instructions) {
     const metadata = instruction.metadata;
     if (!metadata) continue;
@@ -36,9 +37,12 @@ export function analyze(program: IrProgram): Analysis {
       const rawAmount = metadata.params?.amount;
       if (typeof asset === "string" && typeof rawAmount === "object" && rawAmount !== null && "literal" in rawAmount && typeof rawAmount.literal === "bigint") {
         const decimals = "decimals" in rawAmount && typeof rawAmount.decimals === "number" ? rawAmount.decimals : 18;
-        const candidate = { value: rawAmount.literal, text: formatValue({ kind: "amount", token: asset, decimals, value: rawAmount.literal }) };
-        if (!maxBorrow || candidate.value > maxBorrow.value) maxBorrow = candidate;
-      }
+        const address = metadata.params?.assetAddress;
+        const key = typeof address === "string" ? address.toLowerCase() : `${asset}:${decimals}`;
+        const total = borrowTotals.get(key) ?? { asset, decimals, value: 0n };
+        total.value += rawAmount.literal;
+        borrowTotals.set(key, total);
+      } else hasDynamicBorrow = true;
     }
     if (metadata.assertion) {
       const a = metadata.assertion.left.expression ?? formatValue(metadata.assertion.left);
@@ -46,5 +50,10 @@ export function analyze(program: IrProgram): Analysis {
       postconditions.push(`${a} ${metadata.assertion.operator} ${b}`);
     }
   }
-  return { protocols: [...protocols], assets: [...assets], actions: [...actions], maxBorrow: maxBorrow?.text ?? null, recipients: [...recipients], postconditions };
+  const literalTotals = [...borrowTotals.values()].map(({ asset, decimals, value }) =>
+    formatValue({ kind: "amount", token: asset, decimals, value }));
+  const maxBorrow = hasDynamicBorrow
+    ? literalTotals.length === 0 ? "unknown (register-bound amount)" : `${literalTotals.join(", ")} plus register-bound amount`
+    : literalTotals.length === 0 ? null : literalTotals.join(", ");
+  return { protocols: [...protocols], assets: [...assets], actions: [...actions], maxBorrow, recipients: [...recipients], postconditions };
 }

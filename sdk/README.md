@@ -10,8 +10,10 @@ an ABI-aware `ParameterEncoder` into `compileProgram(program, encoder)`. The ori
 bindings remain in instruction metadata for analysis and audit UI.
 
 Run its tests with `npm test` (Node 22+): it uses native TypeScript type stripping, not a build
-step. `simulate` is deliberately only an injected `eth_call` wrapper; supply a node or fork and
-your own before/after projection rather than relying on a second EVM implementation.
+step. `simulate` is deliberately only an injected `eth_call` wrapper. Because `eth_call` never
+persists state, post-state must be derived from registers populated by inspectors inside the
+simulated program; `afterFromResult` receives those decoded registers and cannot imply that a
+second RPC read observes transient state.
 
 ```ts
 const p = new FinancialProgram();

@@ -13,6 +13,7 @@ export type Token<TSymbol extends string = string> = {
   readonly [tokenBrand]: TSymbol;
   readonly symbol: TSymbol;
   readonly address?: Address;
+  readonly chainId?: number;
   readonly decimals: number;
 };
 
@@ -46,9 +47,14 @@ export type ValueKind = NumericValue["kind"];
 
 export function token<TSymbol extends string>(
   symbol: TSymbol,
-  options: { address?: Address; decimals?: number } = {},
+  options: { address?: Address; chainId?: number; decimals?: number } = {},
 ): Token<TSymbol> {
-  return { symbol, address: options.address, decimals: options.decimals ?? 18 } as Token<TSymbol>;
+  const decimals = options.decimals ?? 18;
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 255) throw new Error("token decimals must be an integer from 0 to 255");
+  if (options.chainId !== undefined && (!Number.isSafeInteger(options.chainId) || options.chainId <= 0)) {
+    throw new Error("token chainId must be a positive safe integer");
+  }
+  return { symbol, address: options.address, chainId: options.chainId, decimals } as Token<TSymbol>;
 }
 
 export function amount<TToken extends string>(token_: Token<TToken>, value: bigint): Amount<TToken> {
@@ -123,6 +129,8 @@ export type InstructionMetadata = {
 export type ValueDescriptor = {
   kind: ValueKind;
   token?: string;
+  tokenAddress?: Address;
+  chainId?: number;
   decimals?: number;
   value?: bigint;
   expression?: string;
@@ -136,9 +144,15 @@ export type ParameterEncoder = (instruction: IrInstruction, metadata: Instructio
 export function descriptor(value: NumericValue): ValueDescriptor {
   if (value.kind === "ratio") return { kind: "ratio", value: value.value };
   if (value.kind === "amount") {
-    return { kind: "amount", token: value.token.symbol, decimals: value.token.decimals, value: value.value };
+    return {
+      kind: "amount", token: value.token.symbol, tokenAddress: value.token.address,
+      chainId: value.token.chainId, decimals: value.token.decimals, value: value.value,
+    };
   }
-  return { kind: value.kind, token: value.token.symbol, decimals: value.token.decimals };
+  return {
+    kind: value.kind, token: value.token.symbol, tokenAddress: value.token.address,
+    chainId: value.token.chainId, decimals: value.token.decimals,
+  };
 }
 
 export function formatValue(value: ValueDescriptor): string {

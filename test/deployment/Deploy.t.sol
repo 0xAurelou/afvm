@@ -5,6 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {AaveV3Adapter} from "../../src/adapters/AaveV3Adapter.sol";
 import {ERC20TransferAdapter} from "../../src/adapters/ERC20TransferAdapter.sol";
 import {UniswapV3Adapter} from "../../src/adapters/UniswapV3Adapter.sol";
+import {IUniswapV3Router} from "../../src/adapters/IUniswapV3Router.sol";
 import {CapabilityIds} from "../../src/core/CapabilityIds.sol";
 import {CapabilityRegistry} from "../../src/core/CapabilityRegistry.sol";
 import {Capability, CapabilityKind, Instruction, Opcode, Program} from "../../src/core/Types.sol";
@@ -185,6 +186,32 @@ contract DeployTest is Test {
         deployScript.validate(config);
     }
 
+    function testValidateRejectsWrongProtocolIdentity() public {
+        Deploy.DeploymentConfig memory config = _validConfig();
+        config.uniswapV3Factory = address(pool);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                Deploy.DependencyIdentityMismatch.selector,
+                address(router),
+                IUniswapV3Router.factory.selector,
+                address(pool),
+                address(router)
+            )
+        );
+        deployScript.validate(config);
+
+        config = _validConfig();
+        config.uniswapV3Router = address(pool);
+        config.uniswapV3Factory = address(pool);
+        config.wrappedNativeToken = address(pool);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                Deploy.DependencyIdentityQueryFailed.selector, address(pool), IUniswapV3Router.factory.selector
+            )
+        );
+        deployScript.validate(config);
+    }
+
     function testWrongOwnerCannotAdministerOrExecuteDeployment() public {
         Deploy.Deployment memory deployment = deployScript.run();
         address attacker = address(0xBAD);
@@ -211,7 +238,10 @@ contract DeployTest is Test {
         vm.setEnv("OWNER", vm.toString(owner));
         vm.setEnv("EXPECTED_CHAIN_ID", vm.toString(block.chainid));
         vm.setEnv("AAVE_V3_POOL", vm.toString(address(pool)));
+        vm.setEnv("AAVE_V3_ADDRESSES_PROVIDER", vm.toString(address(pool)));
         vm.setEnv("UNISWAP_V3_ROUTER", vm.toString(address(router)));
+        vm.setEnv("UNISWAP_V3_FACTORY", vm.toString(address(router)));
+        vm.setEnv("WRAPPED_NATIVE_TOKEN", vm.toString(address(router)));
     }
 
     function _validConfig() internal view returns (Deploy.DeploymentConfig memory config) {
@@ -220,7 +250,10 @@ contract DeployTest is Test {
             owner: owner,
             expectedChainId: block.chainid,
             aaveV3Pool: address(pool),
-            uniswapV3Router: address(router)
+            aaveV3AddressesProvider: address(pool),
+            uniswapV3Router: address(router),
+            uniswapV3Factory: address(router),
+            wrappedNativeToken: address(router)
         });
     }
 

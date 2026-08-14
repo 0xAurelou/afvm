@@ -20,6 +20,8 @@ import {ETHBalanceInspector} from "../src/inspectors/ETHBalanceInspector.sol";
 contract Deploy is Script {
     error ChainIdMismatch(uint256 expected, uint256 actual);
     error DependencyHasNoCode(address dependency);
+    error DependencyIdentityMismatch(address dependency, bytes4 selector, address expected, address actual);
+    error DependencyIdentityQueryFailed(address dependency, bytes4 selector);
     /// @notice The bootstrap broadcaster must be the immutable Registry/Executor owner.
     /// @dev This script cannot configure a Safe or other contract owner from an EOA broadcast:
     /// the registry needs its owner to register capabilities during the same immutable bootstrap.
@@ -32,7 +34,10 @@ contract Deploy is Script {
         address owner;
         uint256 expectedChainId;
         address aaveV3Pool;
+        address aaveV3AddressesProvider;
         address uniswapV3Router;
+        address uniswapV3Factory;
+        address wrappedNativeToken;
     }
 
     struct Deployment {
@@ -72,7 +77,10 @@ contract Deploy is Script {
             owner: vm.envOr("OWNER", deployer),
             expectedChainId: vm.envOr("EXPECTED_CHAIN_ID", block.chainid),
             aaveV3Pool: vm.envAddress("AAVE_V3_POOL"),
-            uniswapV3Router: vm.envAddress("UNISWAP_V3_ROUTER")
+            aaveV3AddressesProvider: vm.envAddress("AAVE_V3_ADDRESSES_PROVIDER"),
+            uniswapV3Router: vm.envAddress("UNISWAP_V3_ROUTER"),
+            uniswapV3Factory: vm.envAddress("UNISWAP_V3_FACTORY"),
+            wrappedNativeToken: vm.envAddress("WRAPPED_NATIVE_TOKEN")
         });
     }
 
@@ -80,13 +88,23 @@ contract Deploy is Script {
     function validate(DeploymentConfig memory config) public view {
         if (config.deployerPrivateKey == 0) revert InvalidPrivateKey();
         address deployer = vm.addr(config.deployerPrivateKey);
-        if (config.owner == address(0) || config.aaveV3Pool == address(0) || config.uniswapV3Router == address(0)) {
+        if (
+            config.owner == address(0) || config.aaveV3Pool == address(0)
+                || config.aaveV3AddressesProvider == address(0) || config.uniswapV3Router == address(0)
+                || config.uniswapV3Factory == address(0) || config.wrappedNativeToken == address(0)
+        ) {
             revert ZeroAddress();
         }
         if (config.owner != deployer) revert ImmutableOwnerMismatch(config.owner, deployer);
         if (config.expectedChainId != block.chainid) revert ChainIdMismatch(config.expectedChainId, block.chainid);
         _requireCode(config.aaveV3Pool);
+        _requireCode(config.aaveV3AddressesProvider);
         _requireCode(config.uniswapV3Router);
+        _requireCode(config.uniswapV3Factory);
+        _requireCode(config.wrappedNativeToken);
+        _requireIdentity(config.aaveV3Pool, IAaveV3Pool.ADDRESSES_PROVIDER.selector, config.aaveV3AddressesProvider);
+        _requireIdentity(config.uniswapV3Router, IUniswapV3Router.factory.selector, config.uniswapV3Factory);
+        _requireIdentity(config.uniswapV3Router, IUniswapV3Router.WETH9.selector, config.wrappedNativeToken);
     }
 
     /// @notice Deploys and registers the complete shipped capability set after configuration validation.
@@ -179,6 +197,13 @@ contract Deploy is Script {
 
     function _requireCode(address dependency) private view {
         if (dependency.code.length == 0) revert DependencyHasNoCode(dependency);
+    }
+
+    function _requireIdentity(address dependency, bytes4 selector, address expected) private view {
+        (bool success, bytes memory data) = dependency.staticcall(abi.encodeWithSelector(selector));
+        if (!success || data.length != 32) revert DependencyIdentityQueryFailed(dependency, selector);
+        address actual = abi.decode(data, (address));
+        if (actual != expected) revert DependencyIdentityMismatch(dependency, selector, expected, actual);
     }
 
     function _log(Deployment memory deployment) private pure {

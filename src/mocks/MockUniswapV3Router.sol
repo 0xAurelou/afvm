@@ -18,6 +18,14 @@ contract MockUniswapV3Router is IUniswapV3Router {
         rateX18 = rateX18_;
     }
 
+    function factory() external view returns (address) {
+        return address(this);
+    }
+
+    function WETH9() external view returns (address) {
+        return address(this);
+    }
+
     function exactInputSingle(ExactInputSingleParams calldata params) external payable returns (uint256 amountOut) {
         if (params.deadline < block.timestamp) revert Expired(params.deadline);
         IERC20(params.tokenIn).safeTransferFrom(msg.sender, address(this), params.amountIn);

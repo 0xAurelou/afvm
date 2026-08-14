@@ -36,6 +36,8 @@ contract LeveragedPositionTest is Test {
         weth = new MockERC20("Wrapped Ether", "WETH", 18);
         usdc = new MockERC20("USD Coin", "USDC", 6);
         pool = new MockAaveV3Pool();
+        pool.setAssetPrice(address(weth), 190_409_000_000);
+        pool.setAssetPrice(address(usdc), 1e8);
         // Pinned ETH/USD snapshot: $1,904.09/ETH. 10,000 USDC returns
         // 5.251852591001476 WETH (using the deterministic mock rate).
         router = new MockUniswapV3Router(525185259100147600000000000);
@@ -78,7 +80,7 @@ contract LeveragedPositionTest is Test {
 
     function test_finalHealthAssertionRevertsEveryProtocolEffect() public {
         vm.expectRevert();
-        executor.execute(_leveragedProgram(2.8 ether, 1.6e27));
+        executor.execute(_leveragedProgram(2.8 ether, 2.4e18));
 
         assertEq(pool.collateralOf(address(aave)), 0);
         assertEq(pool.debtOf(address(aave)), 0);

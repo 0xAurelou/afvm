@@ -84,8 +84,8 @@ See [demo/README.md](demo/README.md) for the narrative and optional mainnet-fork
 ## Production deployment
 
 `Deploy` deploys the registry, executor, shipped adapters/inspectors, and the fixed capability
-matrix. It validates the chain ID and requires bytecode at the configured Aave V3 Pool and
-Uniswap V3 Router addresses before broadcasting. The broadcaster derived from
+matrix. It validates the chain ID, requires bytecode for every configured dependency, and verifies
+the Aave provider plus Uniswap factory/WETH identities before broadcasting. The broadcaster derived from
 `DEPLOYER_PRIVATE_KEY` becomes the immutable registry and executor owner; `OWNER`, if supplied,
 **must be that same address**. A Safe or a different owner cannot complete this EOA bootstrap.
 
@@ -96,7 +96,10 @@ or `.env` file:
 export DEPLOYER_PRIVATE_KEY='…' # production secret, not an Anvil key
 export EXPECTED_CHAIN_ID=1
 export AAVE_V3_POOL=0x...
+export AAVE_V3_ADDRESSES_PROVIDER=0x...
 export UNISWAP_V3_ROUTER=0x...
+export UNISWAP_V3_FACTORY=0x...
+export WRAPPED_NATIVE_TOKEN=0x...
 # OWNER is optional; if set it must be vm.addr(DEPLOYER_PRIVATE_KEY).
 export OWNER=0x...
 export RPC_URL=https://...
@@ -130,6 +133,11 @@ allowances to zero, and verify them on-chain before execution:
 ```sh
 cast call "$TOKEN" 'allowance(address,address)(uint256)' "$EXECUTOR" "$AAVE_ADAPTER" --rpc-url "$RPC_URL"
 ```
+
+Before deployment, the script queries the Aave pool's `ADDRESSES_PROVIDER()` and the Uniswap
+router's `factory()` and `WETH9()` getters and requires exact matches with the configured manifest
+addresses. This prevents a code-bearing but incorrect protocol dependency from being wired into
+the immutable adapters.
 
 ## Current boundaries
 

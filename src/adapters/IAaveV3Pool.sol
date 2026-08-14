@@ -2,6 +2,8 @@
 pragma solidity ^0.8.33;
 
 interface IAaveV3Pool {
+    function ADDRESSES_PROVIDER() external view returns (address);
+
     function supply(address asset, uint256 amount, address onBehalfOf, uint16 referralCode) external;
 
     function borrow(address asset, uint256 amount, uint256 interestRateMode, uint16 referralCode, address onBehalfOf)
