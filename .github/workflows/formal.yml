@@ -1,0 +1,44 @@
+name: Formal verification
+
+permissions: {}
+
+on:
+  pull_request:
+    paths:
+      - "src/core/**"
+      - "src/mocks/**"
+      - "test/symbolic/**"
+      - "foundry.toml"
+      - ".github/workflows/formal.yml"
+  workflow_dispatch:
+
+jobs:
+  halmos:
+    name: Halmos symbolic verification
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - uses: foundry-rs/foundry-toolchain@v1
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install Halmos
+        run: uv tool install halmos==0.2.6
+
+      - name: Verify opcode, interpreter, composition, and confinement obligations
+        env:
+          FOUNDRY_PROFILE: halmos
+        run: >-
+          halmos --contract ExecutorSymbolicTest
+          --forge-build-out out/halmos
+          --solver-timeout-assertion 30000
+          --solver-threads 1
+          --no-status

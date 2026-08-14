@@ -10,6 +10,14 @@ states/
 *.dbg.json
 *.tsbuildinfo
 
+# Foundry output
+cache/
+out/
+broadcast/
+
+# JavaScript dependencies (the SDK has none at runtime)
+node_modules/
+
 # Optional
 .env
 .env.local
